@@ -1,5 +1,5 @@
 /* Zgadnij tytuł — offline cache; shell zawsze najpierw z sieci */
-const CACHE = "zgadnij-tytul-v4";
+const CACHE = "zgadnij-tytul-v5";
 const SHELL = [
   "./",
   "./index.html",

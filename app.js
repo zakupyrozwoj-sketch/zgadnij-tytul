@@ -1187,7 +1187,7 @@
     state.playing = playing;
     if (els.songVisual) els.songVisual.classList.toggle("playing", playing);
     if (els.playBtn) {
-      els.playBtn.textContent = playing ? "▶ Puść jeszcze raz" : "▶ Odtwórz fragment";
+      els.playBtn.textContent = playing ? "⟲ Od początku fragmentu" : "▶ Odtwórz fragment";
     }
     if (els.stopBtn) els.stopBtn.hidden = !playing;
   }
@@ -1663,7 +1663,7 @@
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker
-        .register("./sw.js?v=4")
+        .register("./sw.js?v=5")
         .then((reg) => reg.update())
         .catch(() => {});
     });
