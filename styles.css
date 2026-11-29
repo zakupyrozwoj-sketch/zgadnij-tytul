@@ -507,6 +507,13 @@ h1 {
   background: rgba(255, 255, 255, 0.04);
 }
 
+.manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  justify-content: flex-end;
+}
+
 .manage-row .meta {
   display: grid;
   gap: 0.15rem;

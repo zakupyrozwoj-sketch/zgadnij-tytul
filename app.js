@@ -76,6 +76,7 @@
     screen: "home",
     wakeLock: null,
     editorDraft: null,
+    editingGameId: null,
     playersDraft: null,
     ytPlayer: null,
     ytReady: false,
@@ -483,18 +484,35 @@
         row.className = "manage-row";
         const kind = isBuiltin(game.id) ? "startowa" : "własna";
         const count = (game.songs || []).length;
+        const songWord =
+          count === 1
+            ? "piosenka"
+            : count % 10 >= 2 &&
+                count % 10 <= 4 &&
+                (count % 100 < 10 || count % 100 >= 20)
+              ? "piosenki"
+              : "piosenek";
         row.innerHTML = `
           <div class="meta">
             <strong>${escapeHtml(game.title)}</strong>
-            <span>${escapeHtml(game.subtitle || kind)} · ${count} piosenek · ${kind}</span>
+            <span>${escapeHtml(game.subtitle || kind)} · ${count} ${songWord} · ${kind}</span>
           </div>
         `;
+        const actions = document.createElement("div");
+        actions.className = "manage-actions";
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "ghost";
+        edit.textContent = "Edytuj";
+        edit.addEventListener("click", () => openEditor(game.id));
         const del = document.createElement("button");
         del.type = "button";
         del.className = "ghost danger";
         del.textContent = "Usuń";
         del.addEventListener("click", () => deleteGame(game.id, game.title));
-        row.appendChild(del);
+        actions.appendChild(edit);
+        actions.appendChild(del);
+        row.appendChild(actions);
         els.manageList.appendChild(row);
       });
     }
@@ -746,18 +764,63 @@
     };
   }
 
-  function openEditor() {
-    state.editorDraft = {
-      title: "",
-      subtitle: "",
-      songs: [blankSong()],
+  function cloneSong(song) {
+    const youtubeId = song && song.youtubeId ? String(song.youtubeId) : "";
+    return {
+      youtubeUrl:
+        (song && song.youtubeUrl) ||
+        (youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : ""),
+      youtubeId,
+      title: (song && song.title) || "",
+      hint: (song && song.hint) || "",
+      thumbnail: (song && song.thumbnail) || youtubeThumb(youtubeId),
+      startSec:
+        song && song.startSec != null
+          ? Number(song.startSec)
+          : DEFAULT_START_SEC,
+      durationSec:
+        song && song.durationSec != null
+          ? Number(song.durationSec)
+          : DEFAULT_DURATION_SEC,
     };
-    els.editorTitle.value = "";
-    els.editorSubtitle.value = "";
+  }
+
+  function openEditor(gameId) {
+    const existing = gameId ? findGame(gameId) : null;
+    if (gameId && !existing) {
+      alert("Nie znaleziono tej gry.");
+      return;
+    }
+
+    if (existing) {
+      state.editingGameId = existing.id;
+      state.editorDraft = {
+        title: existing.title || "",
+        subtitle: existing.subtitle || "",
+        songs: (existing.songs || []).map(cloneSong),
+      };
+      if (!state.editorDraft.songs.length) {
+        state.editorDraft.songs = [blankSong()];
+      }
+      els.editorTitle.value = state.editorDraft.title;
+      els.editorSubtitle.value = state.editorDraft.subtitle;
+      els.editorHeading.textContent = "Edytuj grę";
+      els.editorProgress.textContent = "Edycja";
+    } else {
+      state.editingGameId = null;
+      state.editorDraft = {
+        title: "",
+        subtitle: "",
+        songs: [blankSong()],
+      };
+      els.editorTitle.value = "";
+      els.editorSubtitle.value = "";
+      els.editorHeading.textContent = "Nowa gra";
+      els.editorProgress.textContent = "Nowa gra";
+    }
+
     els.editorError.hidden = true;
     els.editorError.textContent = "";
-    els.editorHeading.textContent = "Nowa gra";
-    els.editorProgress.textContent = "Nowa gra";
     renderSongsEditor();
     show("editor");
   }
@@ -980,17 +1043,27 @@
       });
     }
 
+    const editingId = state.editingGameId;
     const game = {
-      id: `custom-${Date.now().toString(36)}`,
+      id: editingId && !isBuiltin(editingId) ? editingId : `custom-${Date.now().toString(36)}`,
       title,
       subtitle,
-      note: "Gra dodana na urządzeniu",
+      note: editingId ? "Gra zaktualizowana na urządzeniu" : "Gra dodana na urządzeniu",
       songs,
     };
 
     try {
       const meta = loadCatalogMeta();
-      meta.custom.push(game);
+      if (editingId && !isBuiltin(editingId)) {
+        const idx = meta.custom.findIndex((g) => g.id === editingId);
+        if (idx >= 0) meta.custom[idx] = game;
+        else meta.custom.push(game);
+      } else if (editingId && isBuiltin(editingId)) {
+        if (!meta.hiddenIds.includes(editingId)) meta.hiddenIds.push(editingId);
+        meta.custom.push(game);
+      } else {
+        meta.custom.push(game);
+      }
       saveCatalogMeta(meta);
     } catch (_) {
       showEditorError("Za mało miejsca na urządzeniu. Usuń jakąś grę i spróbuj ponownie.");
@@ -999,6 +1072,7 @@
 
     showEditorError("");
     state.editorDraft = null;
+    state.editingGameId = null;
     renderHome();
     renderManage();
     show("manage");
@@ -1382,6 +1456,7 @@
   });
   document.getElementById("editor-back").addEventListener("click", () => {
     state.editorDraft = null;
+    state.editingGameId = null;
     renderManage();
     show("manage");
   });
@@ -1422,7 +1497,7 @@
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker
-        .register("./sw.js?v=1")
+        .register("./sw.js?v=2")
         .then((reg) => reg.update())
         .catch(() => {});
     });
