@@ -786,8 +786,10 @@
   }
 
   function openEditor(gameId) {
-    const existing = gameId ? findGame(gameId) : null;
-    if (gameId && !existing) {
+    // Listener "click" przekazuje Event — bierzemy tylko prawdziwe id gry (string).
+    const id = typeof gameId === "string" && gameId ? gameId : null;
+    const existing = id ? findGame(id) : null;
+    if (id && !existing) {
       alert("Nie znaleziono tej gry.");
       return;
     }
@@ -1443,7 +1445,7 @@
     showPlayersError("");
     renderPlayersEditor();
   });
-  document.getElementById("add-game-btn").addEventListener("click", openEditor);
+  document.getElementById("add-game-btn").addEventListener("click", () => openEditor());
   document.getElementById("export-games-btn").addEventListener("click", exportGamesBackup);
   document.getElementById("import-games-btn").addEventListener("click", () => {
     const input = document.getElementById("import-games-file");
@@ -1497,7 +1499,7 @@
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker
-        .register("./sw.js?v=2")
+        .register("./sw.js?v=3")
         .then((reg) => reg.update())
         .catch(() => {});
     });
