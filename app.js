@@ -79,6 +79,7 @@
     editingGameId: null,
     playersDraft: null,
     ytPlayer: null,
+    audioEl: null,
     ytReady: false,
     ytApiLoading: false,
     stopTimer: null,
@@ -622,6 +623,8 @@
       title: "",
       hint: "",
       thumbnail: PLACEHOLDER_THUMB,
+      backupAudio: "",
+      backupAudioName: "",
       startSec: DEFAULT_START_SEC,
       durationSec: DEFAULT_DURATION_SEC,
     };
@@ -774,6 +777,8 @@
       title: (song && song.title) || "",
       hint: (song && song.hint) || "",
       thumbnail: (song && song.thumbnail) || youtubeThumb(youtubeId),
+      backupAudio: (song && song.backupAudio) || "",
+      backupAudioName: (song && song.backupAudioName) || "",
       startSec:
         song && song.startSec != null
           ? Number(song.startSec)
@@ -945,6 +950,64 @@
         draft.songs[index].hint = hintInput.value;
       });
 
+      const backupRow = document.createElement("div");
+      backupRow.className = "backup-audio-row";
+      const backupInput = document.createElement("input");
+      backupInput.type = "file";
+      backupInput.accept = "audio/*";
+      backupInput.hidden = true;
+      const backupPickBtn = document.createElement("button");
+      backupPickBtn.type = "button";
+      backupPickBtn.className = "ghost";
+      backupPickBtn.textContent = "Wgraj backup audio";
+      const backupClearBtn = document.createElement("button");
+      backupClearBtn.type = "button";
+      backupClearBtn.className = "ghost";
+      backupClearBtn.textContent = "Usuń backup";
+      const backupInfo = document.createElement("p");
+      backupInfo.className = "url-import-status";
+      backupInfo.hidden = false;
+      const syncBackupInfo = () => {
+        const name = draft.songs[index].backupAudioName || "";
+        if (name) {
+          backupInfo.className = "url-import-status ok";
+          backupInfo.textContent = `Backup audio: ${name}`;
+        } else {
+          backupInfo.className = "url-import-status";
+          backupInfo.textContent = "Brak backupu audio. Przy awarii YouTube runda może nie zagrać.";
+        }
+      };
+      syncBackupInfo();
+      backupPickBtn.addEventListener("click", () => backupInput.click());
+      backupInput.addEventListener("change", async () => {
+        const file = backupInput.files && backupInput.files[0];
+        if (!file) return;
+        try {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("read"));
+            reader.readAsDataURL(file);
+          });
+          draft.songs[index].backupAudio = String(dataUrl || "");
+          draft.songs[index].backupAudioName = String(file.name || "plik-audio");
+          syncBackupInfo();
+        } catch (_) {
+          backupInfo.className = "url-import-status error";
+          backupInfo.textContent = "Nie udało się wczytać pliku audio.";
+        } finally {
+          backupInput.value = "";
+        }
+      });
+      backupClearBtn.addEventListener("click", () => {
+        draft.songs[index].backupAudio = "";
+        draft.songs[index].backupAudioName = "";
+        syncBackupInfo();
+      });
+      backupRow.appendChild(backupPickBtn);
+      backupRow.appendChild(backupClearBtn);
+      backupRow.appendChild(backupInput);
+
       fetchBtn.addEventListener("click", async () => {
         const raw = urlInput.value.trim() || draft.songs[index].youtubeUrl;
         if (!raw) {
@@ -994,6 +1057,8 @@
       card.appendChild(nameInput);
       card.appendChild(clipRow);
       card.appendChild(hintInput);
+      card.appendChild(backupRow);
+      card.appendChild(backupInfo);
       els.songsEditor.appendChild(card);
     });
   }
@@ -1022,9 +1087,12 @@
     for (let i = 0; i < draft.songs.length; i += 1) {
       const s = draft.songs[i];
       const youtubeId = s.youtubeId || extractYoutubeId(s.youtubeUrl);
+      const hasBackup = !!s.backupAudio;
       const songTitle = String(s.title || "").trim();
-      if (!youtubeId) {
-        showEditorError(`Uzupełnij poprawny link YouTube w piosence ${i + 1}.`);
+      if (!youtubeId && !hasBackup) {
+        showEditorError(
+          `Piosenka ${i + 1} potrzebuje linku YouTube albo backupu audio.`
+        );
         return;
       }
       if (!songTitle) {
@@ -1032,11 +1100,13 @@
         return;
       }
       songs.push({
-        youtubeId,
-        youtubeUrl: `https://www.youtube.com/watch?v=${youtubeId}`,
+        youtubeId: youtubeId || "",
+        youtubeUrl: youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : "",
         title: songTitle,
         hint: String(s.hint || "").trim(),
         thumbnail: s.thumbnail || youtubeThumb(youtubeId),
+        backupAudio: String(s.backupAudio || ""),
+        backupAudioName: String(s.backupAudioName || ""),
         startSec: Math.max(0, parsePositiveInt(s.startSec, DEFAULT_START_SEC)),
         durationSec: Math.min(
           60,
@@ -1131,6 +1201,12 @@
       state.ytPlayer = null;
     }
     if (els.ytHost) els.ytHost.innerHTML = "";
+    if (state.audioEl) {
+      try {
+        state.audioEl.pause();
+        state.audioEl.currentTime = 0;
+      } catch (_) {}
+    }
     setPlayingUi(false);
   }
 
@@ -1139,6 +1215,11 @@
     if (state.ytPlayer) {
       try {
         state.ytPlayer.pauseVideo();
+      } catch (_) {}
+    }
+    if (state.audioEl) {
+      try {
+        state.audioEl.pause();
       } catch (_) {}
     }
     setPlayingUi(false);
@@ -1151,18 +1232,89 @@
     }, Math.max(3, durationSec) * 1000);
   }
 
+  async function playBackupClip(song, start, duration) {
+    if (!song || !song.backupAudio) return false;
+    if (!state.audioEl) {
+      state.audioEl = new Audio();
+      state.audioEl.preload = "auto";
+    }
+    const audio = state.audioEl;
+    audio.pause();
+    audio.src = song.backupAudio;
+
+    try {
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        const onOk = () => {
+          if (settled) return;
+          settled = true;
+          audio.removeEventListener("loadedmetadata", onOk);
+          audio.removeEventListener("canplay", onOk);
+          audio.removeEventListener("error", onErr);
+          resolve(true);
+        };
+        const onErr = () => {
+          if (settled) return;
+          settled = true;
+          audio.removeEventListener("loadedmetadata", onOk);
+          audio.removeEventListener("canplay", onOk);
+          audio.removeEventListener("error", onErr);
+          reject(new Error("audio"));
+        };
+        audio.addEventListener("loadedmetadata", onOk);
+        audio.addEventListener("canplay", onOk);
+        audio.addEventListener("error", onErr);
+        audio.load();
+      });
+      const maxStart = Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 0.15) : start;
+      audio.currentTime = Math.max(0, Math.min(start, maxStart));
+      await audio.play();
+      setPlayingUi(true);
+      scheduleStop(duration);
+      return true;
+    } catch (_) {
+      setPlayingUi(false);
+      return false;
+    }
+  }
+
   async function playCurrentClip() {
     const song = currentSong();
-    if (!song || !song.youtubeId) return;
-    try {
-      await ensureYoutubeApi();
-    } catch (err) {
-      alert((err && err.message) || "Nie można odtworzyć YouTube.");
+    if (!song) return;
+    const hasYoutube = !!song.youtubeId;
+    const hasBackup = !!song.backupAudio;
+    if (!hasYoutube && !hasBackup) {
+      alert("Brak źródła audio: dodaj link YouTube albo backup audio.");
+      return;
+    }
+    const start = Math.max(0, Number(song.startSec) || 0);
+    const duration = Math.min(60, Math.max(3, Number(song.durationSec) || DEFAULT_DURATION_SEC));
+
+    if (!hasYoutube) {
+      const ok = await playBackupClip(song, start, duration);
+      if (!ok) alert("Nie udało się odtworzyć backupu audio.");
       return;
     }
 
-    const start = Math.max(0, Number(song.startSec) || 0);
-    const duration = Math.min(60, Math.max(3, Number(song.durationSec) || DEFAULT_DURATION_SEC));
+    if (!navigator.onLine && hasBackup) {
+      const ok = await playBackupClip(song, start, duration);
+      if (!ok) alert("Brak internetu i nie udało się odtworzyć backupu audio.");
+      return;
+    }
+
+    try {
+      await ensureYoutubeApi();
+    } catch (err) {
+      if (hasBackup) {
+        const ok = await playBackupClip(song, start, duration);
+        if (!ok) {
+          alert((err && err.message) || "Nie można odtworzyć YouTube ani backupu audio.");
+        }
+      } else {
+        alert((err && err.message) || "Nie można odtworzyć YouTube.");
+      }
+      return;
+    }
 
     destroyYtPlayer();
     const mount = document.createElement("div");
@@ -1206,9 +1358,19 @@
         },
         onError: () => {
           setPlayingUi(false);
-          alert(
-            "YouTube nie pozwolił odtworzyć tego wideo w osadzeniu (często blokada właściciela). Spróbuj innego linku."
-          );
+          if (hasBackup) {
+            playBackupClip(song, start, duration).then((ok) => {
+              if (!ok) {
+                alert(
+                  "YouTube nie pozwolił odtworzyć osadzenia, a backup audio też nie zadziałał."
+                );
+              }
+            });
+          } else {
+            alert(
+              "YouTube nie pozwolił odtworzyć tego wideo w osadzeniu (często blokada właściciela). Dodaj backup audio."
+            );
+          }
         },
       },
     });
@@ -1261,9 +1423,11 @@
     els.songThumb.src = song.thumbnail || youtubeThumb(song.youtubeId);
     els.songTitleDisplay.textContent = "???";
     els.songTitleDisplay.classList.add("hidden-title");
-    els.songHint.textContent = song.hint
-      ? `Podpowiedź: ${song.hint}`
-      : `Fragment ${song.durationSec || DEFAULT_DURATION_SEC} s od ${song.startSec || 0} s`;
+    const hintParts = [];
+    if (song.hint) hintParts.push(`Podpowiedź: ${song.hint}`);
+    hintParts.push(`Fragment ${song.durationSec || DEFAULT_DURATION_SEC} s od ${song.startSec || 0} s`);
+    if (song.backupAudio) hintParts.push("backup audio gotowy");
+    els.songHint.textContent = hintParts.join(" · ");
 
     els.result.classList.remove("show");
     els.revealedTitle.textContent = "";
@@ -1499,7 +1663,7 @@
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker
-        .register("./sw.js?v=3")
+        .register("./sw.js?v=4")
         .then((reg) => reg.update())
         .catch(() => {});
     });

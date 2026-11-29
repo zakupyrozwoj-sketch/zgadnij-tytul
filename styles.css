@@ -667,6 +667,12 @@ h1 {
   color: var(--muted);
 }
 
+.backup-audio-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
 .product-preview-meta .url-import {
   grid-template-columns: 1fr;
 }
